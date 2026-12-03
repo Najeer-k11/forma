@@ -29,7 +29,7 @@ list-lit       ::= "[" ws (expr (ws "," ws expr)* (ws ",")?)? ws "]"
 func-name  ::= "box" | "cyl" | "cylinder" | "prism" | "pipe" | "hollow_cyl"
              | "cone" | "frustum" | "sphere" | "torus" | "revolve"
              | "arc_tube" | "tube" | "extrude2d" | "loft" | "thread" | "helix"
-             | "sweep" | "text3d" | "text"
+             | "sweep" | "text3d" | "text" | "terrain" | "scatter" | "group" | "assembly"
              | "clearance" | "section" | "checkpoint" | "rollback" | "undo" | "del"
              | "sqrt" | "sin" | "cos" | "asin" | "acos" | "abs" | "deg" | "rad"
              | pipe-op

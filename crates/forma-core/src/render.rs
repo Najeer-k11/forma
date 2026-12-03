@@ -530,7 +530,7 @@ impl BitWriter {
 
 /// Zero-dependency pure-Rust PNG encoder with PNG Sub-filter + RFC 1951 Fixed-Huffman LZ77/RLE
 /// deflate (~15-25x smaller than uncompressed PNGs while staying <2 ms).
-fn encode_png_rgb(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
+pub(crate) fn encode_png_rgb(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
     let row_len = (w as usize) * 3;
     let stride = 1 + row_len;
     let raw_len = (h as usize) * stride;

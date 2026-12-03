@@ -152,6 +152,12 @@ impl Scene {
         crate::render::render_quad_png(&mesh, path, size).map_err(SceneError::OpFailed)
     }
 
+    /// Single perspective beauty shot (sun, shadows, sky, fog) of the requested / last part.
+    pub fn render_hero(&self, path: &Path, part_opt: Option<&str>, opts: &crate::render_hero::HeroOptions) -> Result<(), SceneError> {
+        let mesh = self.merged_mesh(part_opt)?;
+        crate::render_hero::render_hero_png(&mesh, path, opts).map_err(SceneError::OpFailed)
+    }
+
     pub fn export_blueprint_svg(&self, path: &Path, part_opt: Option<&str>) -> Result<(), SceneError> {
         let mesh = self.merged_mesh(part_opt)?;
         let title = part_opt.or_else(|| self.last_part_name()).unwrap_or("forma_part");
@@ -269,7 +275,7 @@ impl Scene {
                     reason: format!("zero or negligible volume solid (vol={:.3e})", inv.signed_volume),
                 });
             }
-            if inv.components > 1 && crate::boolean::has_overlapping_components(&mesh) {
+            if inv.components > 1 && !mesh.assembly && crate::boolean::has_overlapping_components(&mesh) {
                 return Err(SceneError::InvariantViolation {
                     part: name,
                     reason: format!(
@@ -550,7 +556,9 @@ impl Scene {
                     inv.watertight, inv.consistent_winding, inv.non_manifold_edges, inv.boundary_edges, inv.volume
                 ));
             }
-            if inv.components > 1 && crate::boolean::has_overlapping_components(mesh) {
+            if mesh.assembly {
+                // reported after the summary line below
+            } else if inv.components > 1 && crate::boolean::has_overlapping_components(mesh) {
                 all_manifold = false;
                 warnings.push(format!(
                     "part '{name}' has overlapping/self-intersecting shells ({} components; use union=true)",
@@ -561,6 +569,9 @@ impl Scene {
                 warnings.push(format!("part '{name}' has {} micro-sliver faces", inv.degenerate_faces));
             }
             lines.push(inv.summary_line(name));
+            if mesh.assembly {
+                lines.push(format!("  assembly: {} shells (group, no boolean merge)", inv.components));
+            }
             invs.insert(name.clone(), inv);
         }
 

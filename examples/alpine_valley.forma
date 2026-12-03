@@ -1,0 +1,20 @@
+# Alpine valley: terrain + lake + forest + boulders + clouds (Forma enhanced)
+# Render: forma eval --strict --max-faces 600000 --hero --size 1600x900 --cam -12,9,0.55 --target 0,8,6 --sun -55,30 --render valley.png examples/alpine_valley.forma
+land = terrain(120, 90, 26, res=260, seed=11, ridged=0.75, ramp=0.9, edge=0.05, sharp=1.9, snow=0.5, shore=0.035, feature=38)
+lake = box(120, 90, 0.2, at=(0, 0, 0.55)) | mat("water", color=(0.10, 0.24, 0.32), metallic=0.0, roughness=0.05)
+
+pine = cyl(0.12, 0.6, segs=8, z0=0) | color(0.30, 0.20, 0.12)
+  | add(cone(0.95, 0, 1.7, segs=8, z0=0.4) | color(0.09, 0.24, 0.13))
+  | add(cone(0.72, 0, 1.4, segs=8, z0=1.05) | color(0.10, 0.27, 0.14))
+  | add(cone(0.48, 0, 1.1, segs=8, z0=1.7) | color(0.11, 0.30, 0.15))
+forest = scatter(pine, on=land, n=1200, seed=5, min_dist=1.1, max_slope=26, zmin=1.3, zmax=11, scale=(0.6, 1.35), sink=0.15)
+
+boulder = sphere(0.6) | scale(1.4, 1.0, 0.7) | mat("granite", color=(0.52, 0.50, 0.48), roughness=0.8)
+rocks = scatter(boulder, on=land, n=120, seed=9, min_dist=2.0, zmin=0.7, zmax=14, scale=(0.4, 1.6), sink=0.25, tilt=0.8)
+
+puff = sphere(2.0) | scale(1.6, 1.0, 0.7)
+cloud = puff | add(puff | move(2.6, 0.4, -0.3)) | add(puff | move(-2.4, -0.3, -0.4)) | add(puff | scale(0.8, 0.8, 0.8) | move(1.0, 0.5, 1.0))
+  | mat("cloud", color=(1, 1, 1), roughness=1)
+sky = group(cloud | move(-26, 42, 27), cloud | scale(1.3, 1.2, 1.0) | move(14, 44, 31), cloud | scale(0.8, 0.8, 0.8) | move(40, 36, 25))
+
+world = group(land, lake, forest, rocks, sky)

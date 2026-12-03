@@ -293,6 +293,9 @@ fn allowed_call_kwargs(name: &str) -> Option<&'static [&'static str]> {
         "bezier" => &["points", "pts", "segs", "segments"],
         "nurbs" | "bspline" => &["points", "pts", "degree", "deg", "segs", "segments", "weights"],
         "clearance" => &["a", "b"],
+        "group" | "assembly" => &[],
+        "terrain" => &["w", "width", "sx", "d", "depth", "sy", "h", "height", "sz", "res", "seed", "octaves", "gain", "rough", "ridged", "feature", "sharp", "edge", "ramp", "base", "snow", "rock_slope", "shore", "biomes", "rot", "rotate", "at", "center", "z0"],
+        "scatter" => &["part", "on", "avoid", "n", "count", "seed", "min_dist", "max_slope", "zmin", "zmax", "sink", "tilt", "yaw", "scale", "region", "rot", "rotate", "at", "center", "z0"],
         "section" => &["part", "z"],
         "checkpoint" | "rollback" | "del" | "remove" => &["name", "tag"],
         "undo" => &[],
@@ -700,6 +703,23 @@ impl<'a> Parser<'a> {
                 self.scene.undo().map_err(|e| format!("{ctx}: {e}"))?;
                 return Ok(Val::Bool(true));
             }
+            "group" | "assembly" => {
+                // Intentional multi-part assembly: append shells without boolean merging.
+                if pos.is_empty() {
+                    return Err(format!("{ctx}: needs at least one part"));
+                }
+                let mut out = PolyMesh::new();
+                for v in &pos {
+                    let m = v.as_mesh(&ctx)?;
+                    if out.faces.is_empty() {
+                        out = m;
+                    } else {
+                        out.append_mesh(&m);
+                    }
+                }
+                out.assembly = true;
+                return Ok(Val::Mesh(out));
+            }
             "del" | "remove" => {
                 let target = pos.first().or_else(|| kw.get("name")).ok_or(format!("{ctx}: missing part name"))?.as_str(&ctx)?;
                 self.scene.remove_part(target).map_err(|e| format!("{ctx}: {e}"))?;
@@ -947,6 +967,83 @@ impl<'a> Parser<'a> {
                 forma_core::primitives::make_text_3d(txt, h, d, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
+            "terrain" => {
+                let w = get_num_any(0, &["w", "width", "sx"], None)?;
+                let d = get_num_any(1, &["d", "depth", "sy"], Some(w))?;
+                let h = get_num_any(2, &["h", "height", "sz"], Some(w.max(d) * 0.2))?;
+                if !(w > 1e-6 && d > 1e-6 && h > 1e-6) {
+                    return Err(format!("{ctx}: terrain requires positive w, d, h"));
+                }
+                let mut p = forma_core::terrain::TerrainParams::new(w, d, h);
+                let opt = |k: &str| -> Result<Option<f64>, String> { kw.get(k).map(|v| v.as_num(&ctx)).transpose() };
+                if let Some(v) = opt("res")? {
+                    warn_if_clamped(self.scene, "terrain", "res", v as usize, 8, 400);
+                    p.res = v as usize;
+                }
+                if let Some(v) = opt("seed")? { p.seed = v.max(0.0) as u64; }
+                if let Some(v) = opt("octaves")? { p.octaves = (v as usize).clamp(1, 10); }
+                if let Some(v) = opt("gain")?.or(opt("rough")?) { p.gain = v.clamp(0.05, 0.95); }
+                if let Some(v) = opt("ridged")? { p.ridged = v.clamp(0.0, 1.0); }
+                if let Some(v) = opt("feature")? { p.feature = v.max(1e-3); }
+                if let Some(v) = opt("sharp")? { p.sharp = v.clamp(0.2, 5.0); }
+                if let Some(v) = opt("edge")? { p.edge = v.clamp(0.0, 0.5); }
+                if let Some(v) = opt("ramp")? { p.ramp = v.clamp(-1.0, 1.0); }
+                if let Some(v) = opt("base")? { p.base = v.max(1e-3); }
+                if let Some(v) = opt("snow")? { p.snow = v; }
+                if let Some(v) = opt("rock_slope")? { p.rock_slope = v.clamp(1.0, 89.0); }
+                if let Some(v) = opt("shore")? { p.shore = v.max(0.0); }
+                if let Some(v) = kw.get("biomes") { p.biomes = v.as_bool(&ctx)?; }
+                forma_core::terrain::make_terrain(&p, op_id)
+            }
+            "scatter" => {
+                let inst = kw.get("part").or_else(|| pos.first()).ok_or(format!("{ctx}: missing instance part"))?.as_mesh(&ctx)?;
+                let on = kw.get("on").or_else(|| pos.get(1)).ok_or(format!("{ctx}: missing on=<surface part>"))?.as_mesh(&ctx)?;
+                let avoid: Vec<PolyMesh> = match kw.get("avoid") {
+                    None => Vec::new(),
+                    Some(Val::List(items)) => items.iter().map(|v| v.as_mesh(&ctx)).collect::<Result<_, _>>()?,
+                    Some(v) => vec![v.as_mesh(&ctx)?],
+                };
+                let mut sp = forma_core::terrain::ScatterParams::default();
+                let opt = |k: &str| -> Result<Option<f64>, String> { kw.get(k).map(|v| v.as_num(&ctx)).transpose() };
+                if let Some(v) = opt("n")?.or(opt("count")?) {
+                    warn_if_clamped(self.scene, "scatter", "n", v as usize, 1, 5000);
+                    sp.n = (v as usize).clamp(1, 5000);
+                }
+                if let Some(v) = opt("seed")? { sp.seed = v.max(0.0) as u64; }
+                if let Some(v) = opt("min_dist")? { sp.min_dist = v.max(0.0); }
+                if let Some(v) = opt("max_slope")? { sp.max_slope = v; }
+                if let Some(v) = opt("zmin")? { sp.zmin = v; }
+                if let Some(v) = opt("zmax")? { sp.zmax = v; }
+                if let Some(v) = opt("sink")? { sp.sink = v; }
+                if let Some(v) = opt("tilt")? { sp.tilt = v.clamp(0.0, 1.0); }
+                if let Some(v) = kw.get("yaw") { sp.yaw = v.as_bool(&ctx)?; }
+                match kw.get("scale") {
+                    Some(Val::List(items)) if items.len() == 2 => {
+                        sp.scale = (items[0].as_num(&ctx)?, items[1].as_num(&ctx)?);
+                    }
+                    Some(v) => { let s = v.as_num(&ctx)?; sp.scale = (s, s); }
+                    None => {}
+                }
+                if let Some(Val::List(items)) = kw.get("region") {
+                    if items.len() != 4 {
+                        return Err(format!("{ctx}: region must be (x0, y0, x1, y1)"));
+                    }
+                    let r: Vec<f64> = items.iter().map(|v| v.as_num(&ctx)).collect::<Result<_, _>>()?;
+                    sp.region = Some((r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])));
+                }
+                let avoid_refs: Vec<&PolyMesh> = avoid.iter().collect();
+                let (m, placed) = forma_core::terrain::scatter(&inst, &on, &avoid_refs, &sp);
+                if placed < sp.n {
+                    self.scene.push_warning(format!(
+                        "{ctx}: placed {placed}/{} instances (constraints too tight: min_dist / max_slope / zmin..zmax / avoid)",
+                        sp.n
+                    ));
+                }
+                if placed == 0 {
+                    return Err(format!("{ctx}: no valid placements found"));
+                }
+                m
+            }
             "load" | "import" => {
                 let path_or_key = kw
                     .get("path")
@@ -1008,6 +1105,37 @@ impl<'a> Parser<'a> {
         Ok(Val::Mesh(mesh))
     }
 
+    /// Detect a union whose operand never touched the base (e.g. a mug handle floating 1 cm off
+    /// the wall). Such a union silently yields extra disjoint shells; strict mode rejects it.
+    fn check_union_contact(&mut self, base: &PolyMesh, tool: &PolyMesh, result: &PolyMesh, ctx: &str) -> Result<(), String> {
+        if base.faces.is_empty() || tool.faces.is_empty() {
+            return Ok(());
+        }
+        let shells = |m: &PolyMesh| forma_core::MeshInvariants::compute(m).components;
+        let before = shells(base) + shells(tool);
+        if shells(result) < before {
+            return Ok(()); // at least one shell merged: the operand made contact
+        }
+        let rep = forma_core::spatial::clearance(base, tool);
+        if rep.intersecting {
+            return Ok(());
+        }
+        let msg = format!(
+            "{ctx}: operand does not touch the base (gap={:.4}, nearest points ({:.3},{:.3},{:.3}) -> ({:.3},{:.3},{:.3})); \
+             result has {} disjoint shells. Move it into overlap, or use group(a, b, ...) for an intentional assembly",
+            rep.min_distance,
+            rep.closest_a[0], rep.closest_a[1], rep.closest_a[2],
+            rep.closest_b[0], rep.closest_b[1], rep.closest_b[2],
+            shells(result)
+        );
+        if self.scene.strict_manifold {
+            Err(msg)
+        } else {
+            self.scene.push_warning(msg);
+            Ok(())
+        }
+    }
+
     fn apply_pipe_op(
         &mut self,
         mut mesh: PolyMesh,
@@ -1056,8 +1184,12 @@ impl<'a> Parser<'a> {
                     if p.len_sq() > 1e-12 {
                         inst.translate(p);
                     }
-                    mesh = forma_core::boolean::boolean_op(&mesh, &inst, kind, None, op_id)
+                    let result = forma_core::boolean::boolean_op(&mesh, &inst, kind, None, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?;
+                    if kind == BoolOp::Union {
+                        self.check_union_contact(&mesh, &inst, &result, &ctx)?;
+                    }
+                    mesh = result;
                 }
                 Ok(mesh)
             }

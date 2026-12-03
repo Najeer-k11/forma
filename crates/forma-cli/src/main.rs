@@ -18,6 +18,7 @@ fn print_help() {
          USAGE:\n\
            forma eval [--dialect pipe|compact] [--strict|--no-strict] [--json] [--out path.(glb|obj|stl|3mf|step|blend)] [--render preview.png] [--draw blueprint.svg] [file|-]\n\
            forma render [--size 512] --out preview.png [file|-]\n\
+           forma render --hero [--size 1280x720] [--cam AZ,EL[,DIST]] [--target X,Y,Z] [--sun AZ,EL] [--fov DEG] [--fog F] [--ssaa N] [--no-shadows] [--max-faces N] --out shot.png [file|-]\n\
            forma draw --out blueprint.svg [file|-]\n\
            forma spec [--dialect pipe|compact] [--gbnf]\n\
            forma --help\n\
@@ -137,6 +138,21 @@ fn main() {
     let mut render_path: Option<PathBuf> = None;
     let mut draw_path: Option<PathBuf> = None;
     let mut render_size: usize = 512;
+    let mut hero = false;
+    let mut max_faces: Option<usize> = None;
+    let mut hero_opts = forma_core::render_hero::HeroOptions::default();
+    let mut size_wh: Option<(usize, usize)> = None;
+    let parse_nums = |flag: &str, v: &str, min: usize, max: usize| -> Vec<f64> {
+        let nums: Vec<f64> = v.split(',').map(|t| t.trim().parse::<f64>()).collect::<Result<_, _>>().unwrap_or_else(|_| {
+            eprintln!("ERR: {flag} expects comma-separated numbers, got '{v}'");
+            process::exit(2);
+        });
+        if nums.len() < min || nums.len() > max {
+            eprintln!("ERR: {flag} expects {min}..{max} numbers, got '{v}'");
+            process::exit(2);
+        }
+        nums
+    };
     let mut in_file: Option<String> = None;
 
     let mut i = 1;
@@ -188,7 +204,69 @@ fn main() {
                     eprintln!("ERR: --size requires pixel integer");
                     process::exit(2);
                 }
-                render_size = args[i + 1].parse().unwrap_or(512);
+                let v = &args[i + 1];
+                if let Some((a, b)) = v.split_once('x') {
+                    match (a.parse::<usize>(), b.parse::<usize>()) {
+                        (Ok(w), Ok(h)) => size_wh = Some((w, h)),
+                        _ => {
+                            eprintln!("ERR: --size expects N or WxH, got '{v}'");
+                            process::exit(2);
+                        }
+                    }
+                } else {
+                    render_size = v.parse().unwrap_or(512);
+                }
+                i += 2;
+            }
+            "--max-faces" => {
+                if i + 1 >= args.len() {
+                    eprintln!("ERR: --max-faces requires an integer");
+                    process::exit(2);
+                }
+                max_faces = Some(args[i + 1].parse().unwrap_or_else(|_| {
+                    eprintln!("ERR: --max-faces expects an integer");
+                    process::exit(2);
+                }));
+                i += 2;
+            }
+            "--hero" => {
+                hero = true;
+                i += 1;
+            }
+            "--no-shadows" => {
+                hero_opts.shadows = false;
+                i += 1;
+            }
+            flag @ ("--cam" | "--sun" | "--target" | "--fov" | "--fog" | "--ssaa" | "--exposure") => {
+                if i + 1 >= args.len() {
+                    eprintln!("ERR: {flag} requires a value");
+                    process::exit(2);
+                }
+                let v = &args[i + 1];
+                match flag {
+                    "--cam" => {
+                        let n = parse_nums(flag, v, 2, 3);
+                        hero_opts.cam_az = n[0];
+                        hero_opts.cam_el = n[1];
+                        if n.len() == 3 {
+                            hero_opts.dist = n[2];
+                        }
+                    }
+                    "--sun" => {
+                        let n = parse_nums(flag, v, 2, 2);
+                        hero_opts.sun_az = n[0];
+                        hero_opts.sun_el = n[1];
+                    }
+                    "--target" => {
+                        let n = parse_nums(flag, v, 3, 3);
+                        hero_opts.target = Some(forma_core::math::Vec3::new(n[0], n[1], n[2]));
+                    }
+                    "--fov" => hero_opts.fov = parse_nums(flag, v, 1, 1)[0],
+                    "--fog" => hero_opts.fog = parse_nums(flag, v, 1, 1)[0],
+                    "--exposure" => hero_opts.exposure = parse_nums(flag, v, 1, 1)[0],
+                    _ => hero_opts.ssaa = parse_nums(flag, v, 1, 1)[0] as usize,
+                }
+                hero = true;
                 i += 2;
             }
             "--strict" => {
@@ -234,6 +312,9 @@ fn main() {
 
     let mut scene = Scene::new();
     scene.strict_manifold = strict;
+    if let Some(mf) = max_faces {
+        scene.max_faces_per_part = mf.min(5_000_000);
+    }
 
     match eval_script(&mut scene, dialect, &src) {
         Ok(obs) => {
@@ -256,7 +337,20 @@ fn main() {
                     process::exit(1);
                 }
             }
-            if let Some(ref png) = render_path {
+            if let Some(png) = render_path.as_ref().filter(|_| hero) {
+                if let Some((w, h)) = size_wh {
+                    hero_opts.width = w;
+                    hero_opts.height = h;
+                } else if render_size != 512 {
+                    hero_opts.width = render_size;
+                    hero_opts.height = render_size * 9 / 16;
+                }
+                if let Err(e) = scene.render_hero(png, None, &hero_opts) {
+                    eprintln!("ERR: hero render failed: {e}");
+                    process::exit(1);
+                }
+            } else if let Some(ref png) = render_path {
+                let render_size = size_wh.map(|(w, h)| w.max(h)).unwrap_or(render_size);
                 if let Err(e) = scene.render_preview(png, None, render_size) {
                     eprintln!("ERR: render failed: {e}");
                     process::exit(1);

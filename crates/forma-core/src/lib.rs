@@ -21,9 +21,11 @@ pub mod ops;
 pub mod primitives;
 pub mod remesh;
 pub mod render;
+pub mod render_hero;
 pub mod scene;
 pub mod selector;
 pub mod spatial;
+pub mod terrain;
 pub mod uv;
 
 pub use invariants::MeshInvariants;

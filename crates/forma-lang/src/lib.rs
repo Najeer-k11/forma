@@ -82,7 +82,8 @@ Ops (`|` or `op(m,...)`; `add`/`cut` take `at=(x,y,z)` or `[...]`):
 - `bevel(edges, w, segs=1)` (vertical|top_rim|bottom_rim|outer_rim|sharp|all) | `extrude(faces, d)` | `inset(faces, amt, depth=0)`
 - `move(x,y,z)` | `rot(rx,ry,rz)` | `scale(sx,sy,sz)` | `align(x|y|z, min|center|max, val)` | `on(base)` | `align_z0(z)`
 - `mat(name, color=(r,g,b), metallic=0.1, roughness=0.5)` | `color(r,g,b)` | `clearance(a,b)` | `section(p,z)`
-More: `inspect(topic="deform|curves|uv|remesh|scene")`"#;
+`group(a, b, ...)` intentional multi-part assembly (no boolean). `add` must touch: disjoint operands error in strict.
+More: `inspect(topic="deform|curves|uv|remesh|scene|landscape")`"#;
 
 /// Progressive on-demand Tier-1 domain specs (paid 0 tokens unless requested!).
 pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
@@ -117,7 +118,14 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
             "Forma-Pipe // Multi-Object glTF Scene Graph:\n\
              - Pass `scene: true` to MCP `export` or `--scene` to `forma eval --out scene.glb` to export all named parts as separate glTF 2.0 nodes with shared Arc<PolyMesh> instancing."
         ),
-        other => Err(format!("unknown spec topic '{other}' (valid: deform, curves, uv, remesh, scene)")),
+        "landscape" | "terrain" => Ok(
+            "Forma-Pipe // Landscapes & Scattering:\n\
+             - `terrain(w, d, h, res=160, seed=1, octaves=6, gain=0.5, ridged=0.6, feature=, sharp=1.6, edge=0.12, ramp=0, base=0.5, snow=0.62, rock_slope=38, shore=0, biomes=true)` — watertight fractal heightfield; faces tagged grass|rock|snow|shore|skirt|bottom (`ramp>0` raises far +Y side)\n\
+             - `scatter(part, on=surface, n=50, seed=1, min_dist=0, max_slope=90, zmin=, zmax=, scale=(lo,hi), sink=0, tilt=0, yaw=true, region=(x0,y0,x1,y1), avoid=part|[parts])` — instances (origin = contact point) onto upward faces, no booleans\n\
+             - `group(land, water, forest, ...)` — assembly for rendering/export\n\
+             - CLI: `forma eval --hero --size 1600x900 --cam AZ,EL[,DIST] --target X,Y,Z --sun AZ,EL --fog 1 --render shot.png` — perspective beauty render (sun shadows, sky, fog); `--max-faces N` raises the per-part budget"
+        ),
+        other => Err(format!("unknown spec topic '{other}' (valid: deform, curves, uv, remesh, scene, landscape)")),
     }
 }
 
@@ -168,5 +176,36 @@ mod tests {
             obs.warnings
         );
         assert!(obs.text.contains("WARN:"));
+    }
+
+    #[test]
+    fn floating_union_is_rejected_in_strict_and_group_is_allowed() {
+        // handle ends 1.4 cm outside the mug wall: union silently produced 2 shells before
+        let src = "body = cyl(0.45, 1.0, segs=48, z0=0) | shell(0.05, open_top=true)\n\
+                   handle = arc_tube(center=(0.47,0,0.5), rx=0.28, rz=0.3, start=-90, end=90, r=0.06)\n\
+                   mug = body | add(handle)";
+        let mut s = Scene::new();
+        s.strict_manifold = true;
+        let err = eval_script(&mut s, Dialect::Pipe, src).unwrap_err();
+        assert!(err.contains("does not touch the base"), "err={err}");
+
+        let mut s2 = Scene::new();
+        let obs = eval_script(&mut s2, Dialect::Pipe, src).unwrap();
+        assert!(obs.warnings.iter().any(|w| w.contains("does not touch the base")));
+
+        // embedded handle merges fine
+        let ok = src.replace("0.47,0,0.5", "0.42,0,0.5");
+        let mut s3 = Scene::new();
+        s3.strict_manifold = true;
+        let obs = eval_script(&mut s3, Dialect::Pipe, &ok).unwrap();
+        assert!(obs.ok && obs.parts["mug"].genus == 1);
+
+        // intentional overlapping assembly is accepted by strict mode via group()
+        let mut s4 = Scene::new();
+        s4.strict_manifold = true;
+        let obs = eval_script(&mut s4, Dialect::Pipe,
+            "land = terrain(20, 20, 4, res=32)\ntree = cone(0.5, 0, 2, z0=-0.2)\nf = scatter(tree, on=land, n=20, min_dist=1.5)\nw = group(land, f)").unwrap();
+        assert!(obs.ok, "{}", obs.text);
+        assert!(obs.text.contains("assembly:"));
     }
 }

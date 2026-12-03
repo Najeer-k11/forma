@@ -23,3 +23,15 @@ node_modules/
 
 # Local working research, audit, and roadmap notes
 notes/
+
+# AI assistant files
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+GEMINI.md
+.gemini/
+.cursor/
+.cursorrules
+.windsurfrules
+.aider*
+.github/copilot-instructions.md

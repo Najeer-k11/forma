@@ -96,6 +96,10 @@ pub struct PolyMesh {
     pub smooth_angle_deg: Option<f64>,
     #[serde(default)]
     pub weighted_normals: bool,
+    /// Intentional multi-shell assembly built with `group()`: shells may touch/overlap (e.g. trees
+    /// planted into terrain). Each shell must still be a valid solid; no boolean merge is implied.
+    #[serde(default)]
+    pub assembly: bool,
     next_lineage: LineageId,
 }
 
@@ -113,6 +117,7 @@ impl PolyMesh {
             materials: Vec::new(),
             smooth_angle_deg: None,
             weighted_normals: false,
+            assembly: false,
             next_lineage: 1,
         }
     }
