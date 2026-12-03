@@ -33,7 +33,7 @@ Add to your MCP client config (Claude Code, Cursor, Codex, Antigravity, etc.) �
 | `eval` | Execute transactional `Forma-Pipe` code (`strict: true` auto-rolls back any non-manifold result); returns a ~100-token spatial diff (`WT`, `NM`, `g` genus, `vol`, `bbox`, `size`, tags). |
 | `inspect` | Inspect current scene invariants and bounding boxes without mutating state. |
 | `tx` | O(1) copy-on-write state control: `checkpoint`, `rollback`, `undo`, `reset`. |
-| `export` | Export to `.glb` (glTF 2.0 Y-up, PBR + UVs), faceted `.step` (planar faces), `.3mf`, `.stl`, `.obj`, or render a zero-GPU 4-view studio `.png` preview (`~20–75 KB`). |
+| `export` | Export to `.glb` (glTF 2.0 Y-up, PBR + UVs), exact B-rep `.step` (analytic cylinder/cone/sphere/torus + B-spline faces, faceted fallback), `.3mf`, `.stl`, `.obj`, or render a zero-GPU 4-view studio `.png` preview (`~20–75 KB`). |
 
 ---
 
@@ -94,4 +94,4 @@ forma spec --gbnf > forma_pipe.gbnf
 - **Cutting through-holes cleanly:** Make cutting cylinders slightly taller than the target plate (e.g., `cyl(0.5, 1.0)` for a `0.4` thick plate) to avoid grazing coplanar caps.
 - **Multi-hole patterns:** Pass `at=[(x1,y1,z1), (x2,y2,z2), ...]` in a single `| cut(...)` or `| add(...)` call—Forma automatically batches pairwise-disjoint booleans in one pass.
 - **Sharp revolved/mechanical subsurf:** Use `subsurf(1, crease=true)` if you want smooth curvature without shrinking sharp rims.
-- **Exporting for downstream tools:** Use `.glb` for web/Blender/Three.js (glTF 2.0 Y-up, PBR materials + LSCM/triplanar UVs), faceted `.step` (watertight planar-face ISO 10303-21 solid; no analytic cylinders/NURBS) for reference/assembly import into SolidWorks/Fusion 360/FreeCAD, `.3mf`/`.stl` for 3D printing, `.svg` for dimensioned blueprints, and `.blend` via Blender bridge.
+- **Exporting for downstream tools:** Use `.glb` for web/Blender/Three.js (glTF 2.0 Y-up, PBR materials + LSCM/triplanar UVs), `.step` (ISO 10303-21 AP214 exact B-rep: curved faces from `cyl`/`cone`/`sphere`/`torus`/`revolve`/`pipe`/circular `arc_tube`/bevel fillets become CYLINDRICAL/CONICAL/SPHERICAL/TOROIDAL surfaces, `loft` walls become B_SPLINE_SURFACE_WITH_KNOTS (`smooth=true` for a cubic NURBS); surfaces survive booleans and similarity transforms; needs `segs>=16`; anything unverifiable is written as planar facets and the CLI prints a `step:` report line) for reference/assembly import into SolidWorks/Fusion 360/FreeCAD, `.3mf`/`.stl` for 3D printing, `.svg` for dimensioned blueprints, and `.blend` via Blender bridge.

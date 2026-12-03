@@ -58,6 +58,12 @@ fn export_with_blend_bridge(scene: &Scene, out: &PathBuf) -> Result<(), String> 
             ));
         }
         Ok(())
+    } else if ext == "step" || ext == "stp" {
+        let mesh = scene.merged_mesh(None).map_err(|e| e.to_string())?;
+        let (bytes, report) = forma_core::export::write_step_bytes_report(&mesh)?;
+        std::fs::write(out, bytes).map_err(|e| format!("write {}: {e}", out.display()))?;
+        eprintln!("{report}");
+        Ok(())
     } else {
         scene.export(out, None).map(|_| ()).map_err(|e| e.to_string())
     }

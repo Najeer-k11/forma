@@ -37,6 +37,9 @@ pub struct Face {
     pub mat_id: u16,
     #[serde(default)]
     pub uvs: Vec<[f32; 2]>,
+    /// Exact surface this facet samples (cylinder, cone, sphere, torus, B-spline), if known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surf: Option<std::sync::Arc<crate::surface::Surface>>,
 }
 
 impl Face {
@@ -48,6 +51,7 @@ impl Face {
             op_id,
             mat_id: 0,
             uvs: Vec::new(),
+            surf: None,
         }
     }
 
@@ -470,6 +474,37 @@ impl PolyMesh {
         for v in &mut self.verts {
             *v = *v + delta;
         }
+        self.transform_surfaces(&crate::surface::Affine::translation(delta));
+    }
+
+    /// Apply an affine map to every face's exact surface (deduplicating shared surfaces).
+    /// Surfaces the map cannot preserve (e.g. non-uniform scale of a cylinder) are dropped.
+    pub fn transform_surfaces(&mut self, a: &crate::surface::Affine) {
+        use std::sync::Arc;
+        let mut cache: HashMap<*const crate::surface::Surface, Option<Arc<crate::surface::Surface>>> = HashMap::new();
+        for f in &mut self.faces {
+            if let Some(s) = f.surf.take() {
+                let key = Arc::as_ptr(&s);
+                let mapped = cache
+                    .entry(key)
+                    .or_insert_with(|| s.transformed(a).map(Arc::new))
+                    .clone();
+                f.surf = mapped;
+            }
+        }
+    }
+
+    /// Attach an exact surface to faces `start..` (primitive builders call this right after
+    /// emitting the facets that sample the surface).
+    pub fn set_surface_from(&mut self, start: usize, surf: crate::surface::Surface) {
+        let s = std::sync::Arc::new(surf);
+        for f in &mut self.faces[start..] {
+            f.surf = Some(s.clone());
+        }
+    }
+
+    pub fn has_exact_surfaces(&self) -> bool {
+        self.faces.iter().any(|f| f.surf.is_some())
     }
 
     pub fn scale(&mut self, s: Vec3) {
@@ -478,6 +513,7 @@ impl PolyMesh {
             v.y *= s.y;
             v.z *= s.z;
         }
+        self.transform_surfaces(&crate::surface::Affine::scale(s));
         // Flip winding if odd number of negative scale axes
         if s.x * s.y * s.z < 0.0 {
             self.flip_winding();
@@ -488,6 +524,7 @@ impl PolyMesh {
         for v in &mut self.verts {
             *v = v.rotate_euler_xyz_deg(rx, ry, rz);
         }
+        self.transform_surfaces(&crate::surface::Affine::rotation_euler_xyz_deg(rx, ry, rz));
     }
 
     pub fn flip_winding(&mut self) {

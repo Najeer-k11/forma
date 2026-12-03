@@ -599,9 +599,25 @@ fn zip_crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-/// Export a PolyMesh to faceted ISO 10303-21 STEP (AP214) bytes (watertight planar-face solid;
-/// no analytic cylindrical/NURBS surfaces).
+/// Export to STEP: exact B-rep (analytic cylinders/cones/spheres/tori, B-spline surfaces, merged
+/// planar faces, fitted line/circle/B-spline edges) when the mesh topology allows it, otherwise
+/// the faceted planar-face solid. Returns bytes and a one-line report.
+pub fn write_step_bytes_report(mesh: &PolyMesh) -> Result<(Vec<u8>, String), String> {
+    match crate::step_brep::write_step_brep(mesh, "forma_part") {
+        Ok((bytes, rep)) => Ok((bytes, rep.summary())),
+        Err(why) => {
+            let bytes = write_step_faceted_bytes(mesh)?;
+            Ok((bytes, format!("step: faceted fallback ({why}); {} planar faces", mesh.faces.len())))
+        }
+    }
+}
+
 pub fn write_step_bytes(mesh: &PolyMesh) -> Result<Vec<u8>, String> {
+    write_step_bytes_report(mesh).map(|(b, _)| b)
+}
+
+/// Faceted ISO 10303-21 STEP (AP214): every mesh facet becomes a PLANE face.
+pub fn write_step_faceted_bytes(mesh: &PolyMesh) -> Result<Vec<u8>, String> {
     if mesh.faces.is_empty() || mesh.verts.is_empty() {
         return Err("cannot export empty mesh to STEP".into());
     }

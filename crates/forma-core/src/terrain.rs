@@ -60,7 +60,8 @@ impl Noise2 {
 
     #[inline]
     fn grad(&self, ix: i64, iy: i64, dx: f64, dy: f64) -> f64 {
-        let h = self.perm[(self.perm[(ix & 255) as usize] as usize + (iy & 255) as usize) & 511] & 7;
+        let h =
+            self.perm[(self.perm[(ix & 255) as usize] as usize + (iy & 255) as usize) & 511] & 7;
         // 8 unit-ish gradient directions
         match h {
             0 => dx + dy,
@@ -228,7 +229,8 @@ pub fn make_terrain(p: &TerrainParams, op_id: u32) -> PolyMesh {
         for i in 0..=nx {
             let x = x0 + i as f64 * dx;
             let y = y0 + j as f64 * dy;
-            m.verts.push(Vec3::new(x, y, terrain_height(p, &noise, x, y)));
+            m.verts
+                .push(Vec3::new(x, y, terrain_height(p, &noise, x, y)));
         }
     }
     // bottom ring vertices (perimeter, CCW seen from above), indexed by perimeter position
@@ -255,11 +257,36 @@ pub fn make_terrain(p: &TerrainParams, op_id: u32) -> PolyMesh {
 
     let mats = if p.biomes {
         Some([
-            m.add_material(Material { name: "grass".into(), color: [0.36, 0.45, 0.24, 1.0], metallic: 0.0, roughness: 0.9 }),
-            m.add_material(Material { name: "rock".into(), color: [0.47, 0.43, 0.40, 1.0], metallic: 0.0, roughness: 0.85 }),
-            m.add_material(Material { name: "snow".into(), color: [0.93, 0.95, 0.98, 1.0], metallic: 0.0, roughness: 0.6 }),
-            m.add_material(Material { name: "soil".into(), color: [0.32, 0.24, 0.17, 1.0], metallic: 0.0, roughness: 0.95 }),
-            m.add_material(Material { name: "shore".into(), color: [0.70, 0.64, 0.48, 1.0], metallic: 0.0, roughness: 0.9 }),
+            m.add_material(Material {
+                name: "grass".into(),
+                color: [0.36, 0.45, 0.24, 1.0],
+                metallic: 0.0,
+                roughness: 0.9,
+            }),
+            m.add_material(Material {
+                name: "rock".into(),
+                color: [0.47, 0.43, 0.40, 1.0],
+                metallic: 0.0,
+                roughness: 0.85,
+            }),
+            m.add_material(Material {
+                name: "snow".into(),
+                color: [0.93, 0.95, 0.98, 1.0],
+                metallic: 0.0,
+                roughness: 0.6,
+            }),
+            m.add_material(Material {
+                name: "soil".into(),
+                color: [0.32, 0.24, 0.17, 1.0],
+                metallic: 0.0,
+                roughness: 0.95,
+            }),
+            m.add_material(Material {
+                name: "shore".into(),
+                color: [0.70, 0.64, 0.48, 1.0],
+                metallic: 0.0,
+                roughness: 0.9,
+            }),
         ])
     } else {
         None
@@ -289,7 +316,8 @@ pub fn make_terrain(p: &TerrainParams, op_id: u32) -> PolyMesh {
                 let cy = (pa.y + pb.y + pc.y) / 3.0;
                 let hf = cz / p.h.max(1e-9);
                 // ragged snowline / rockline
-                let jn = jitter.get(cx * 0.35, cy * 0.35) * 0.07 + jitter.get(cx * 1.7, cy * 1.7) * 0.03;
+                let jn =
+                    jitter.get(cx * 0.35, cy * 0.35) * 0.07 + jitter.get(cx * 1.7, cy * 1.7) * 0.03;
                 let tag = if hf > p.snow + jn && n.z > 0.45 {
                     2
                 } else if n.z < cos_rock || hf > p.snow + 0.12 + jn {
@@ -382,17 +410,29 @@ impl DownCaster {
             let hi_x = t.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
             let lo_y = t.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
             let hi_y = t.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
-            let i0 = (((lo_x - bb.min.x) / cell).floor() as isize).clamp(0, nx as isize - 1) as usize;
-            let i1 = (((hi_x - bb.min.x) / cell).floor() as isize).clamp(0, nx as isize - 1) as usize;
-            let j0 = (((lo_y - bb.min.y) / cell).floor() as isize).clamp(0, ny as isize - 1) as usize;
-            let j1 = (((hi_y - bb.min.y) / cell).floor() as isize).clamp(0, ny as isize - 1) as usize;
+            let i0 =
+                (((lo_x - bb.min.x) / cell).floor() as isize).clamp(0, nx as isize - 1) as usize;
+            let i1 =
+                (((hi_x - bb.min.x) / cell).floor() as isize).clamp(0, nx as isize - 1) as usize;
+            let j0 =
+                (((lo_y - bb.min.y) / cell).floor() as isize).clamp(0, ny as isize - 1) as usize;
+            let j1 =
+                (((hi_y - bb.min.y) / cell).floor() as isize).clamp(0, ny as isize - 1) as usize;
             for j in j0..=j1 {
                 for i in i0..=i1 {
                     grid[j * nx + i].push(ti as u32);
                 }
             }
         }
-        Self { tris, normals, min: (bb.min.x, bb.min.y), cell, nx, ny, grid }
+        Self {
+            tris,
+            normals,
+            min: (bb.min.x, bb.min.y),
+            cell,
+            nx,
+            ny,
+            grid,
+        }
     }
 
     /// Highest surface hit straight below/above (x, y): returns (z, normal, triangle index).
@@ -469,14 +509,31 @@ impl Default for ScatterParams {
 /// Scatter copies of `inst` (its local origin is the contact point) onto the upward-facing
 /// surface of `on`. `avoid` surfaces (e.g. a lake) reject placements whose XY projection lands on
 /// them. Returns an assembly mesh of the placed instances and the number placed.
-pub fn scatter(inst: &PolyMesh, on: &PolyMesh, avoid: &[&PolyMesh], sp: &ScatterParams) -> (PolyMesh, usize) {
+pub fn scatter(
+    inst: &PolyMesh,
+    on: &PolyMesh,
+    avoid: &[&PolyMesh],
+    sp: &ScatterParams,
+) -> (PolyMesh, usize) {
     let caster = DownCaster::new(on);
     let avoiders: Vec<DownCaster> = avoid.iter().map(|m| DownCaster::new(m)).collect();
     let bb = on.aabb();
     // default region: the surface footprint inset by the instance's own XY radius so nothing overhangs
     let ib = inst.aabb();
-    let inst_r = (ib.max.x.abs().max(ib.min.x.abs()).max(ib.max.y.abs()).max(ib.min.y.abs())) * sp.scale.1.max(sp.scale.0);
-    let (rx0, ry0, rx1, ry1) = sp.region.unwrap_or((bb.min.x + inst_r, bb.min.y + inst_r, bb.max.x - inst_r, bb.max.y - inst_r));
+    let inst_r = (ib
+        .max
+        .x
+        .abs()
+        .max(ib.min.x.abs())
+        .max(ib.max.y.abs())
+        .max(ib.min.y.abs()))
+        * sp.scale.1.max(sp.scale.0);
+    let (rx0, ry0, rx1, ry1) = sp.region.unwrap_or((
+        bb.min.x + inst_r,
+        bb.min.y + inst_r,
+        bb.max.x - inst_r,
+        bb.max.y - inst_r,
+    ));
     let cos_max = sp.max_slope.clamp(0.0, 90.0).to_radians().cos();
     let mut rng = Rng::new(sp.seed);
     let mut placed: Vec<(f64, f64)> = Vec::new();
@@ -489,14 +546,20 @@ pub fn scatter(inst: &PolyMesh, on: &PolyMesh, avoid: &[&PolyMesh], sp: &Scatter
         tries += 1;
         let x = rng.range(rx0, rx1);
         let y = rng.range(ry0, ry1);
-        let Some((z, n, _)) = caster.hit(x, y) else { continue };
+        let Some((z, n, _)) = caster.hit(x, y) else {
+            continue;
+        };
         if n.z < cos_max || z < sp.zmin || z > sp.zmax {
             continue;
         }
         if avoiders.iter().any(|a| a.hit(x, y).is_some()) {
             continue;
         }
-        if md2 > 0.0 && placed.iter().any(|&(px, py)| (px - x).powi(2) + (py - y).powi(2) < md2) {
+        if md2 > 0.0
+            && placed
+                .iter()
+                .any(|&(px, py)| (px - x).powi(2) + (py - y).powi(2) < md2)
+        {
             continue;
         }
         let s = rng.range(sp.scale.0, sp.scale.1);
@@ -561,7 +624,12 @@ mod tests {
         p.res = 64;
         let land = make_terrain(&p, 1);
         let tree = crate::primitives::make_cone(0.5, 0.0, 2.0, 8, 2);
-        let sp = ScatterParams { n: 40, min_dist: 1.5, max_slope: 25.0, ..Default::default() };
+        let sp = ScatterParams {
+            n: 40,
+            min_dist: 1.5,
+            max_slope: 25.0,
+            ..Default::default()
+        };
         let (forest, placed) = scatter(&tree, &land, &[], &sp);
         assert!(placed > 10);
         assert!(forest.assembly);

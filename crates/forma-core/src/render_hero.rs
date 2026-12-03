@@ -125,7 +125,11 @@ impl Sky {
 
 #[inline]
 fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 #[inline]
 fn mul3(a: [f32; 3], s: f32) -> [f32; 3] {
@@ -261,10 +265,16 @@ impl Camera {
     }
     #[inline]
     fn to_screen(&self, v: Vec3) -> [f64; 2] {
-        [self.cx + v.x / v.z * self.f_px, self.cy - v.y / v.z * self.f_px]
+        [
+            self.cx + v.x / v.z * self.f_px,
+            self.cy - v.y / v.z * self.f_px,
+        ]
     }
     fn ray(&self, sx: f64, sy: f64) -> Vec3 {
-        (self.right * ((sx - self.cx) / self.f_px) + self.up * ((self.cy - sy) / self.f_px) + self.fwd).normalized()
+        (self.right * ((sx - self.cx) / self.f_px)
+            + self.up * ((self.cy - sy) / self.f_px)
+            + self.fwd)
+            .normalized()
     }
 }
 
@@ -293,7 +303,11 @@ fn clip_near(v: &[(Vec3, [f32; 3])], near: f64) -> Vec<(Vec3, [f32; 3])> {
             let tf = t as f32;
             out.push((
                 a + (b - a) * t,
-                [ba[0] + (bb[0] - ba[0]) * tf, ba[1] + (bb[1] - ba[1]) * tf, ba[2] + (bb[2] - ba[2]) * tf],
+                [
+                    ba[0] + (bb[0] - ba[0]) * tf,
+                    ba[1] + (bb[1] - ba[1]) * tf,
+                    ba[2] + (bb[2] - ba[2]) * tf,
+                ],
             ));
         }
     }
@@ -301,14 +315,29 @@ fn clip_near(v: &[(Vec3, [f32; 3])], near: f64) -> Vec<(Vec3, [f32; 3])> {
 }
 
 fn raster_vis(vb: &mut VisBuf, cam: &Camera, tri_id: u32, t: &Tri) {
-    let vs = [cam.to_view(t.p[0]), cam.to_view(t.p[1]), cam.to_view(t.p[2])];
+    let vs = [
+        cam.to_view(t.p[0]),
+        cam.to_view(t.p[1]),
+        cam.to_view(t.p[2]),
+    ];
     if vs.iter().all(|v| v.z < cam.near) {
         return;
     }
     let poly: Vec<(Vec3, [f32; 3])> = if vs.iter().all(|v| v.z >= cam.near) {
-        vec![(vs[0], [1.0, 0.0, 0.0]), (vs[1], [0.0, 1.0, 0.0]), (vs[2], [0.0, 0.0, 1.0])]
+        vec![
+            (vs[0], [1.0, 0.0, 0.0]),
+            (vs[1], [0.0, 1.0, 0.0]),
+            (vs[2], [0.0, 0.0, 1.0]),
+        ]
     } else {
-        clip_near(&[(vs[0], [1.0, 0.0, 0.0]), (vs[1], [0.0, 1.0, 0.0]), (vs[2], [0.0, 0.0, 1.0])], cam.near)
+        clip_near(
+            &[
+                (vs[0], [1.0, 0.0, 0.0]),
+                (vs[1], [0.0, 1.0, 0.0]),
+                (vs[2], [0.0, 0.0, 1.0]),
+            ],
+            cam.near,
+        )
     };
     if poly.len() < 3 {
         return;
@@ -316,14 +345,35 @@ fn raster_vis(vb: &mut VisBuf, cam: &Camera, tri_id: u32, t: &Tri) {
     for k in 1..poly.len() - 1 {
         let tri = [poly[0], poly[k], poly[k + 1]];
         let s: Vec<[f64; 2]> = tri.iter().map(|(v, _)| cam.to_screen(*v)).collect();
-        let area = (s[1][0] - s[0][0]) * (s[2][1] - s[0][1]) - (s[2][0] - s[0][0]) * (s[1][1] - s[0][1]);
+        let area =
+            (s[1][0] - s[0][0]) * (s[2][1] - s[0][1]) - (s[2][0] - s[0][0]) * (s[1][1] - s[0][1]);
         if area.abs() < 1e-12 {
             continue;
         }
-        let min_x = s.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min).floor().max(0.0) as i64;
-        let max_x = (s.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max).ceil() as i64).min(vb.w as i64 - 1);
-        let min_y = s.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min).floor().max(0.0) as i64;
-        let max_y = (s.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max).ceil() as i64).min(vb.h as i64 - 1);
+        let min_x = s
+            .iter()
+            .map(|p| p[0])
+            .fold(f64::INFINITY, f64::min)
+            .floor()
+            .max(0.0) as i64;
+        let max_x = (s
+            .iter()
+            .map(|p| p[0])
+            .fold(f64::NEG_INFINITY, f64::max)
+            .ceil() as i64)
+            .min(vb.w as i64 - 1);
+        let min_y = s
+            .iter()
+            .map(|p| p[1])
+            .fold(f64::INFINITY, f64::min)
+            .floor()
+            .max(0.0) as i64;
+        let max_y = (s
+            .iter()
+            .map(|p| p[1])
+            .fold(f64::NEG_INFINITY, f64::max)
+            .ceil() as i64)
+            .min(vb.h as i64 - 1);
         if min_x > max_x || min_y > max_y {
             continue;
         }
@@ -347,7 +397,11 @@ fn raster_vis(vb: &mut VisBuf, cam: &Camera, tri_id: u32, t: &Tri) {
                 if (inv_z as f32) > vb.inv_z[i] {
                     vb.inv_z[i] = inv_z as f32;
                     vb.tri[i] = tri_id;
-                    let (w0, w1, w2) = ((w0 / inv_z) as f32, (w1 / inv_z) as f32, (w2 / inv_z) as f32);
+                    let (w0, w1, w2) = (
+                        (w0 / inv_z) as f32,
+                        (w1 / inv_z) as f32,
+                        (w2 / inv_z) as f32,
+                    );
                     let b1 = w0 * tri[0].1[1] + w1 * tri[1].1[1] + w2 * tri[2].1[1];
                     let b2 = w0 * tri[0].1[2] + w1 * tri[1].1[2] + w2 * tri[2].1[2];
                     vb.bary[i] = [b1, b2];
@@ -399,7 +453,11 @@ impl ShadeCtx<'_> {
         let ndv = n.dot(v).max(1e-3) as f32;
         let fres = |cos: f32| -> [f32; 3] {
             let k = (1.0 - cos).powi(5);
-            [f0[0] + (1.0 - f0[0]) * k, f0[1] + (1.0 - f0[1]) * k, f0[2] + (1.0 - f0[2]) * k]
+            [
+                f0[0] + (1.0 - f0[0]) * k,
+                f0[1] + (1.0 - f0[1]) * k,
+                f0[2] + (1.0 - f0[2]) * k,
+            ]
         };
         let h = (l + v).normalized();
         let ndh = n.dot(h).max(0.0) as f32;
@@ -408,7 +466,9 @@ impl ShadeCtx<'_> {
         let fs = fres(h.dot(v).max(0.0) as f32);
         // sky reflection, strongest for smooth surfaces (water, polished metal)
         let r = (n * (2.0 * n.dot(v)) - v).normalized();
-        let env = self.sky.eval(Vec3::new(r.x, r.y, r.z.max(0.0)), rough < 0.25);
+        let env = self
+            .sky
+            .eval(Vec3::new(r.x, r.y, r.z.max(0.0)), rough < 0.25);
         let fe = fres(ndv);
         let env_w = (1.0 - rough).powi(2);
         let mut c = [0.0f32; 3];
@@ -422,7 +482,9 @@ impl ShadeCtx<'_> {
         if self.fog_density > 0.0 {
             let dist = (p - self.cam.eye).len();
             let f = (1.0 - (-(dist - self.fog_start).max(0.0) * self.fog_density).exp()) as f32;
-            let haze = self.sky.eval(Vec3::new(view.x, view.y, view.z.clamp(0.02, 0.25)), false);
+            let haze = self
+                .sky
+                .eval(Vec3::new(view.x, view.y, view.z.clamp(0.02, 0.25)), false);
             c = lerp3(c, haze, f.clamp(0.0, 0.85));
         }
         c
@@ -458,7 +520,15 @@ pub fn render_hero_png_bytes(mesh: &PolyMesh, o: &HeroOptions) -> Result<Vec<u8>
     let mut tris = Vec::with_capacity(mesh.faces.len() * 2);
     for (fi, f) in mesh.faces.iter().enumerate() {
         let (albedo, metallic, rough) = match mesh.materials.get(f.mat_id as usize) {
-            Some(m) => ([srgb_to_linear(m.color[0]), srgb_to_linear(m.color[1]), srgb_to_linear(m.color[2])], m.metallic, m.roughness),
+            Some(m) => (
+                [
+                    srgb_to_linear(m.color[0]),
+                    srgb_to_linear(m.color[1]),
+                    srgb_to_linear(m.color[2]),
+                ],
+                m.metallic,
+                m.roughness,
+            ),
             None => ([0.5, 0.52, 0.56], 0.1, 0.55),
         };
         for [a, b, c] in mesh.triangulate_face_corners(fi) {
@@ -477,7 +547,11 @@ pub fn render_hero_png_bytes(mesh: &PolyMesh, o: &HeroOptions) -> Result<Vec<u8>
     let bb = mesh.aabb();
     let center = bb.center();
     let radius = (bb.size().len() * 0.5).max(1e-6);
-    let target = o.target.unwrap_or(Vec3::new(center.x, center.y, bb.min.z + 0.35 * (bb.max.z - bb.min.z)));
+    let target = o.target.unwrap_or(Vec3::new(
+        center.x,
+        center.y,
+        bb.min.z + 0.35 * (bb.max.z - bb.min.z),
+    ));
     let fov = o.fov.clamp(5.0, 120.0).to_radians();
     let aspect_fit = (w as f64 / h as f64).min(1.0);
     let fit = radius / (fov * 0.5).tan() / aspect_fit.max(0.3) * 0.62;
@@ -504,13 +578,25 @@ pub fn render_hero_png_bytes(mesh: &PolyMesh, o: &HeroOptions) -> Result<Vec<u8>
     let sun_dir = dir_from_az_el(o.sun_az, o.sun_el.clamp(1.0, 89.0));
     let sky = Sky::new(sun_dir);
     let shadow = if o.shadows {
-        Some(ShadowMap::build(&tris, sun_dir, center, radius, 2048 + 1024 * (ss.min(2) - 1)))
+        Some(ShadowMap::build(
+            &tris,
+            sun_dir,
+            center,
+            radius,
+            2048 + 1024 * (ss.min(2) - 1),
+        ))
     } else {
         None
     };
 
     // --- visibility buffer
-    let mut vb = VisBuf { w: sw, h: sh, inv_z: vec![0.0; sw * sh], tri: vec![0; sw * sh], bary: vec![[0.0; 2]; sw * sh] };
+    let mut vb = VisBuf {
+        w: sw,
+        h: sh,
+        inv_z: vec![0.0; sw * sh],
+        tri: vec![0; sw * sh],
+        bary: vec![[0.0; 2]; sw * sh],
+    };
     for (ti, t) in tris.iter().enumerate() {
         raster_vis(&mut vb, &cam, ti as u32, t);
     }
@@ -553,7 +639,10 @@ pub fn render_hero_png_bytes(mesh: &PolyMesh, o: &HeroOptions) -> Result<Vec<u8>
 
 #[cfg(not(target_arch = "wasm32"))]
 fn shade_all(ctx: &ShadeCtx, vb: &VisBuf, hdr: &mut [[f32; 3]]) {
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 32);
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, 32);
     let rows_per = vb.h.div_ceil(threads).max(1);
     std::thread::scope(|s| {
         for (chunk_i, chunk) in hdr.chunks_mut(rows_per * vb.w).enumerate() {
@@ -574,7 +663,11 @@ fn shade_all(ctx: &ShadeCtx, vb: &VisBuf, hdr: &mut [[f32; 3]]) {
     }
 }
 
-pub fn render_hero_png(mesh: &PolyMesh, path: &std::path::Path, o: &HeroOptions) -> Result<(), String> {
+pub fn render_hero_png(
+    mesh: &PolyMesh,
+    path: &std::path::Path,
+    o: &HeroOptions,
+) -> Result<(), String> {
     let bytes = render_hero_png_bytes(mesh, o)?;
     std::fs::write(path, bytes).map_err(|e| format!("write {}: {e}", path.display()))
 }
@@ -586,7 +679,12 @@ mod tests {
     #[test]
     fn hero_renders_png() {
         let m = crate::primitives::make_box(1.0, 1.0, 1.0, 1);
-        let o = HeroOptions { width: 160, height: 90, ssaa: 1, ..Default::default() };
+        let o = HeroOptions {
+            width: 160,
+            height: 90,
+            ssaa: 1,
+            ..Default::default()
+        };
         let png = render_hero_png_bytes(&m, &o).unwrap();
         assert_eq!(&png[1..4], b"PNG");
     }

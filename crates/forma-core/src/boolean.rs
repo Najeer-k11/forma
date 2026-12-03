@@ -809,37 +809,39 @@ fn emit_poly_tris(poly: &PolyVerts, normal: Vec3, flip: bool, tag_idx: u32, line
     }
 }
 
+type SurfRef = Option<std::sync::Arc<crate::surface::Surface>>;
+/// Interned per-face attributes carried through the CSG: semantic tags + exact surface identity.
+type TagEntry = (SmallVec<[String; 2]>, SurfRef);
+
+fn same_surf(a: &SurfRef, b: &SurfRef) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => std::sync::Arc::ptr_eq(x, y),
+        _ => false,
+    }
+}
+
 fn intern_tags(
     tags: &SmallVec<[String; 2]>,
+    surf: &SurfRef,
     extra_tag: Option<&str>,
-    tag_table: &mut Vec<SmallVec<[String; 2]>>,
+    tag_table: &mut Vec<TagEntry>,
 ) -> u32 {
-    // Fast-path lookup against existing unique tag sets (typically only 4-10 per mesh!)
-    if extra_tag.is_none() {
-        if let Some(pos) = tag_table.iter().position(|existing| existing.as_slice() == tags.as_slice()) {
-            return pos as u32;
-        }
-        let id = tag_table.len() as u32;
-        tag_table.push(tags.clone());
-        return id;
-    }
-    let et = extra_tag.unwrap();
-    let has_et = tags.iter().any(|x| x == et);
-    if has_et {
-        if let Some(pos) = tag_table.iter().position(|existing| existing.as_slice() == tags.as_slice()) {
-            return pos as u32;
-        }
-        let id = tag_table.len() as u32;
-        tag_table.push(tags.clone());
-        return id;
-    }
     let mut full = tags.clone();
-    full.push(et.to_string());
-    if let Some(pos) = tag_table.iter().position(|existing| existing.as_slice() == full.as_slice()) {
+    if let Some(et) = extra_tag {
+        if !full.iter().any(|x| x == et) {
+            full.push(et.to_string());
+        }
+    }
+    // Fast-path lookup against existing unique entries (typically only a handful per mesh)
+    if let Some(pos) = tag_table
+        .iter()
+        .position(|(t, sf)| t.as_slice() == full.as_slice() && same_surf(sf, surf))
+    {
         return pos as u32;
     }
     let id = tag_table.len() as u32;
-    tag_table.push(full);
+    tag_table.push((full, surf.clone()));
     id
 }
 
@@ -847,11 +849,11 @@ fn extract_tris(
     mesh: &PolyMesh,
     extra_tag: Option<&str>,
     mat_remap: &[u16],
-    tag_table: &mut Vec<SmallVec<[String; 2]>>,
+    tag_table: &mut Vec<TagEntry>,
 ) -> Vec<Tri> {
     let mut out = Vec::with_capacity(mesh.faces.len() * 2);
     for (fi, f) in mesh.faces.iter().enumerate() {
-        let tid = intern_tags(&f.tags, extra_tag, tag_table);
+        let tid = intern_tags(&f.tags, &f.surf, extra_tag, tag_table);
         let mid = if mat_remap.is_empty() {
             f.mat_id
         } else {
@@ -937,7 +939,7 @@ fn run_bvh_csg(a: &PolyMesh, b: &PolyMesh, op: BoolOp, b_tag: Option<&str>, op_i
         }
     }
 
-    let mut tag_table: Vec<SmallVec<[String; 2]>> = Vec::with_capacity(16);
+    let mut tag_table: Vec<TagEntry> = Vec::with_capacity(16);
     let tris_a = extract_tris(a, None, &[], &mut tag_table);
     let tris_b = extract_tris(b, b_tag, &b_mat_remap, &mut tag_table);
     if tris_a.is_empty() {
@@ -989,7 +991,7 @@ fn run_bvh_csg(a: &PolyMesh, b: &PolyMesh, op: BoolOp, b_tag: Option<&str>, op_i
     (m, bad)
 }
 
-fn assemble_clean_mesh(out_tris: Vec<OutTri>, tag_table: &[SmallVec<[String; 2]>], op_id: u32) -> (PolyMesh, usize) {
+fn assemble_clean_mesh(out_tris: Vec<OutTri>, tag_table: &[TagEntry], op_id: u32) -> (PolyMesh, usize) {
     let mut m = PolyMesh::new();
     m.verts.reserve(out_tris.len() * 3);
     m.faces.reserve(out_tris.len());
@@ -999,7 +1001,9 @@ fn assemble_clean_mesh(out_tris: Vec<OutTri>, tag_table: &[SmallVec<[String; 2]>
         m.verts.push(ot.v[1]);
         m.verts.push(ot.v[2]);
         let mut f = Face::new(SmallVec::from_slice(&[base, base + 1, base + 2]), ot.lineage, op_id);
-        f.tags = tag_table[ot.tag_idx as usize].clone();
+        let (tags, surf) = &tag_table[ot.tag_idx as usize];
+        f.tags = tags.clone();
+        f.surf = surf.clone();
         f.mat_id = ot.mat_id;
         m.faces.push(f);
     }
@@ -1071,7 +1075,7 @@ fn simplify_coplanar_mesh(mesh: &mut PolyMesh) {
             let mut skip = false;
             for &fi32 in &v_faces[u] {
                 let fi = fi32 as usize;
-                if mesh.faces[fi].mat_id != mat0 {
+                if mesh.faces[fi].mat_id != mat0 || !same_surf(&mesh.faces[fi].surf, &mesh.faces[v_faces[u][0] as usize].surf) {
                     skip = true;
                     break;
                 }

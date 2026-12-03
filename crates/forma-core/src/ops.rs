@@ -670,6 +670,69 @@ fn try_bevel_z_rims(
     // Top cap
     let top_f: SmallVec<[usize; 4]> = rings.last().unwrap().iter().copied().collect();
     m.add_face(top_f, op_id, Some("top"));
+
+    // Keep materials: caps inherit the original caps, walls/bevels the original side wall.
+    m.materials = mesh.materials.clone();
+    let side_mat = (0..mesh.faces.len())
+        .find(|&fi| fi != top_faces[0] && fi != bot_faces[0])
+        .map_or(0, |fi| mesh.faces[fi].mat_id);
+    let last = m.faces.len() - 1;
+    for (fi, f) in m.faces.iter_mut().enumerate() {
+        f.mat_id = if fi == 0 {
+            mesh.faces[bot_faces[0]].mat_id
+        } else if fi == last {
+            mesh.faces[top_faces[0]].mat_id
+        } else {
+            side_mat
+        };
+    }
+
+    // Exact surfaces when the prism is a true cylinder: walls stay cylindrical, a single-segment
+    // chamfer strip is a cone through its two rings, a rounded bevel is a torus fillet.
+    let cyl = mesh.faces.iter().find_map(|f| match f.surf.as_deref() {
+        Some(crate::surface::Surface::Cylinder { origin, axis, radius }) if axis.z.abs() > 1.0 - 1e-9 => {
+            Some((f.surf.clone().unwrap(), *origin, *radius))
+        }
+        _ => None,
+    });
+    if let Some((cyl_surf, origin, big_r)) = cyl {
+        let ring_r = |ri: usize| -> f64 {
+            let p = m.verts[rings[ri][0]];
+            (p.x - origin.x).hypot(p.y - origin.y)
+        };
+        let mut f_idx = 1; // faces[0] is the bottom cap
+        for i in 0..(rings.len() - 1) {
+            let (r0, r1) = (ring_r(i), ring_r(i + 1));
+            let (za, zb) = (clean_rings[i].1, clean_rings[i + 1].1);
+            let surf = if (r0 - big_r).abs() < 1e-9 * big_r.max(1.0) && (r1 - big_r).abs() < 1e-9 * big_r.max(1.0) {
+                Some(cyl_surf.clone())
+            } else if segments > 1 && clean_rings[i + 1].2 == "bevel" || segments > 1 && clean_rings[i].2 == "bevel" {
+                // rounded fillet: torus tangent to the wall (radius big_r) and the cap
+                let top = za.max(zb) > z0 + 0.5 * h;
+                let w = if top { w_top } else { w_bot };
+                let cz = if top { z1 - w } else { z0 + w };
+                Some(std::sync::Arc::new(crate::surface::Surface::Torus {
+                    center: Vec3::new(origin.x, origin.y, cz),
+                    axis: Vec3::Z,
+                    major: big_r - w,
+                    minor: w,
+                }))
+            } else if (zb - za).abs() > 1e-12 && (r1 - r0).abs() > 1e-12 {
+                Some(std::sync::Arc::new(crate::surface::Surface::Cone {
+                    origin: Vec3::new(origin.x, origin.y, za),
+                    axis: Vec3::Z,
+                    radius: r0,
+                    tan_a: (r1 - r0) / (zb - za),
+                }))
+            } else {
+                None
+            };
+            for _ in 0..n {
+                m.faces[f_idx].surf = surf.clone();
+                f_idx += 1;
+            }
+        }
+    }
     m.ensure_outward_winding();
     Some(m)
 }
@@ -738,7 +801,10 @@ fn bevel_general_polyhedron(
             face_corner_map.insert((fi, v), nvi);
             new_fv.push(nvi);
         }
-        out.add_face_with_tags(new_fv, op_id, Some(f.lineage), &f.tags);
+        let nfi = out.add_face_with_tags(new_fv, op_id, Some(f.lineage), &f.tags);
+        // trimmed faces keep their material and (still valid) exact surface
+        out.faces[nfi].mat_id = f.mat_id;
+        out.faces[nfi].surf = f.surf.clone();
     }
 
     // Bridge bevel quads across every edge touching affected vertices
@@ -777,7 +843,8 @@ fn bevel_general_polyhedron(
                 quad.pop();
             }
             if quad.len() >= 3 {
-                out.add_face(quad, op_id, Some("bevel"));
+                let qi = out.add_face(quad, op_id, Some("bevel"));
+                out.faces[qi].mat_id = mesh.faces[f0].mat_id;
             }
         }
     }
@@ -819,10 +886,12 @@ fn bevel_general_polyhedron(
         corners.sort_by(|a, b| a.0.total_cmp(&b.0));
         let poly: SmallVec<[usize; 4]> = corners.into_iter().map(|(_, vi)| vi).collect();
         if poly.len() >= 3 {
-            out.add_face(poly, op_id, Some("bevel_corner"));
+            let ci = out.add_face(poly, op_id, Some("bevel_corner"));
+            out.faces[ci].mat_id = mesh.faces[inc[0]].mat_id;
         }
     }
 
+    out.materials = mesh.materials.clone();
     out.weld_and_clean(1e-6);
     out.ensure_outward_winding();
     Ok(out)
@@ -1044,6 +1113,11 @@ pub fn shell_solid(
             let tz = ((v.z - bb.min.z) / sz.z.max(1e-9)).clamp(0.0, 1.0);
             v.z = z_floor + tz * (z_top_ext - z_floor);
         }
+        let kz = (z_top_ext - z_floor) / sz.z.max(1e-9);
+        inner.transform_surfaces(&crate::surface::Affine {
+            m: [[sx, 0.0, 0.0], [0.0, sy, 0.0], [0.0, 0.0, kz]],
+            t: Vec3::new(c.x * (1.0 - sx), c.y * (1.0 - sy), z_floor - kz * bb.min.z),
+        });
     } else {
         let sz_s = (sz.z - 2.0 * thickness) / sz.z.max(1e-9);
         if sz_s <= 0.01 {
@@ -1054,6 +1128,10 @@ pub fn shell_solid(
             v.y = c.y + (v.y - c.y) * sy;
             v.z = c.z + (v.z - c.z) * sz_s;
         }
+        inner.transform_surfaces(&crate::surface::Affine {
+            m: [[sx, 0.0, 0.0], [0.0, sy, 0.0], [0.0, 0.0, sz_s]],
+            t: Vec3::new(c.x * (1.0 - sx), c.y * (1.0 - sy), c.z * (1.0 - sz_s)),
+        });
     }
     boolean_op(mesh, &inner, BoolOp::Difference, Some("cavity"), op_id)
 }

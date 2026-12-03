@@ -2,6 +2,7 @@
 //! All primitives follow Z-up right-handed coordinates with exact outward winding.
 
 use crate::math::Vec3;
+use crate::surface::{Surface, MIN_ANALYTIC_SEGS};
 use crate::mesh::PolyMesh;
 use smallvec::smallvec;
 use std::f64::consts::PI;
@@ -64,9 +65,13 @@ pub fn make_cone(r_bot: f64, r_top: f64, height: f64, segs: usize, op_id: u32) -
             let a = 2.0 * PI * (i as f64) / (segs as f64);
             bot_ring.push(m.add_vert(Vec3::new(r_bot * a.cos(), r_bot * a.sin(), -hz)));
         }
+        let f0 = m.faces.len();
         for i in 0..segs {
             let j = (i + 1) % segs;
             m.add_face(smallvec![bot_ring[i], bot_ring[j], apex], op_id, Some("side"));
+        }
+        if segs >= MIN_ANALYTIC_SEGS {
+            m.set_surface_from(f0, Surface::Cone { origin: Vec3::new(0.0, 0.0, -hz), axis: Vec3::Z, radius: r_bot, tan_a: -r_bot / height });
         }
         let bot_rev: smallvec::SmallVec<[usize; 4]> = bot_ring.iter().rev().copied().collect();
         m.add_face(bot_rev, op_id, Some("bottom"));
@@ -80,9 +85,13 @@ pub fn make_cone(r_bot: f64, r_top: f64, height: f64, segs: usize, op_id: u32) -
             let a = 2.0 * PI * (i as f64) / (segs as f64);
             top_ring.push(m.add_vert(Vec3::new(r_top * a.cos(), r_top * a.sin(), hz)));
         }
+        let f0 = m.faces.len();
         for i in 0..segs {
             let j = (i + 1) % segs;
             m.add_face(smallvec![apex, top_ring[j], top_ring[i]], op_id, Some("side"));
+        }
+        if segs >= MIN_ANALYTIC_SEGS {
+            m.set_surface_from(f0, Surface::Cone { origin: Vec3::new(0.0, 0.0, -hz), axis: Vec3::Z, radius: 0.0, tan_a: r_top / height });
         }
         let top_f: smallvec::SmallVec<[usize; 4]> = top_ring.iter().copied().collect();
         m.add_face(top_f, op_id, Some("top"));
@@ -97,6 +106,7 @@ pub fn make_cone(r_bot: f64, r_top: f64, height: f64, segs: usize, op_id: u32) -
         bot_ring.push(m.add_vert(Vec3::new(r_bot * c, r_bot * s, -hz)));
         top_ring.push(m.add_vert(Vec3::new(r_top * c, r_top * s, hz)));
     }
+    let f0 = m.faces.len();
     for i in 0..segs {
         let j = (i + 1) % segs;
         m.add_face(
@@ -104,6 +114,14 @@ pub fn make_cone(r_bot: f64, r_top: f64, height: f64, segs: usize, op_id: u32) -
             op_id,
             Some("side"),
         );
+    }
+    if segs >= MIN_ANALYTIC_SEGS {
+        let surf = if (r_top - r_bot).abs() <= 1e-12 * r_bot.max(1.0) {
+            Surface::Cylinder { origin: Vec3::ZERO, axis: Vec3::Z, radius: r_bot }
+        } else {
+            Surface::Cone { origin: Vec3::new(0.0, 0.0, -hz), axis: Vec3::Z, radius: r_bot, tan_a: (r_top - r_bot) / height }
+        };
+        m.set_surface_from(f0, surf);
     }
     let bot_rev: smallvec::SmallVec<[usize; 4]> = bot_ring.iter().rev().copied().collect();
     m.add_face(bot_rev, op_id, Some("bottom"));
@@ -156,6 +174,9 @@ pub fn make_sphere(radius: f64, u_segs: usize, v_segs: usize, op_id: u32) -> Pol
         let j = (iu + 1) % u_segs;
         m.add_face(smallvec![north, rings[last][iu], rings[last][j]], op_id, Some("surface"));
     }
+    if u_segs >= MIN_ANALYTIC_SEGS && v_segs >= MIN_ANALYTIC_SEGS / 2 {
+        m.set_surface_from(0, Surface::Sphere { center: Vec3::ZERO, radius });
+    }
     m
 }
 
@@ -190,6 +211,9 @@ pub fn make_torus(major_r: f64, minor_r: f64, major_segs: usize, minor_segs: usi
                 Some("surface"),
             );
         }
+    }
+    if major_segs >= MIN_ANALYTIC_SEGS && minor_segs >= MIN_ANALYTIC_SEGS / 2 {
+        m.set_surface_from(0, Surface::Torus { center: Vec3::ZERO, axis: Vec3::Z, major: major_r, minor: minor_r });
     }
     m.ensure_outward_winding();
     m
@@ -252,6 +276,9 @@ pub fn make_revolve(profile: &[(f64, f64)], segs: usize, op_id: u32) -> Result<P
     let seg_count = if closed_loop { n } else { n - 1 };
     for i in 0..seg_count {
         let ni = (i + 1) % n;
+        let f0 = m.faces.len();
+        let (r0, z0) = pts[i];
+        let (r1, z1) = pts[ni];
         match (&rings[i], &rings[ni]) {
             (Ring::Pole(_), Ring::Pole(_)) => {}
             (Ring::Pole(p), Ring::Circle(c)) => {
@@ -272,6 +299,15 @@ pub fn make_revolve(profile: &[(f64, f64)], segs: usize, op_id: u32) -> Result<P
                     m.add_face(smallvec![c0[j], c0[nj], c1[nj], c1[j]], op_id, Some("profile"));
                 }
             }
+        }
+        // exact surface of revolution of this straight profile segment
+        if segs >= MIN_ANALYTIC_SEGS && (z1 - z0).abs() > 1e-12 {
+            let surf = if (r1 - r0).abs() <= 1e-12 * r0.max(1.0) {
+                Surface::Cylinder { origin: Vec3::ZERO, axis: Vec3::Z, radius: r0 }
+            } else {
+                Surface::Cone { origin: Vec3::new(0.0, 0.0, z0), axis: Vec3::Z, radius: r0, tan_a: (r1 - r0) / (z1 - z0) }
+            };
+            m.set_surface_from(f0, surf);
         }
     }
     m.ensure_outward_winding();
@@ -395,7 +431,17 @@ pub fn make_arc_tube(
         let t = (start_deg + (end_deg - start_deg) * (i as f64) / (arc_segs as f64)).to_radians();
         pts.push(Vec3::new(center.x + rx * t.cos(), center.y, center.z + rz * t.sin()));
     }
-    make_tube(&pts, tube_r, ring_segs, false, op_id)
+    let mut m = make_tube(&pts, tube_r, ring_segs, false, op_id)?;
+    // A circular arc swept by a circle is a torus section (the XZ arc revolves about +Y).
+    if (rx - rz).abs() <= 1e-9 * rx.abs().max(1.0) && arc_segs >= MIN_ANALYTIC_SEGS && ring_segs >= MIN_ANALYTIC_SEGS / 2 {
+        let torus = std::sync::Arc::new(Surface::Torus { center, axis: Vec3::Y, major: rx.abs(), minor: tube_r });
+        for f in &mut m.faces {
+            if f.has_tag("tube") {
+                f.surf = Some(torus.clone());
+            }
+        }
+    }
+    Ok(m)
 }
 
 /// Extrude a 2D simple polygon along Z from z0 to z1.
@@ -466,12 +512,21 @@ pub fn make_pipe(r_out: f64, r_in: f64, height: f64, segs: usize, op_id: u32) ->
         ib.push(m.add_vert(Vec3::new(r_in * c, r_in * s, -hz)));
         it.push(m.add_vert(Vec3::new(r_in * c, r_in * s, hz)));
     }
+    let exact = segs >= MIN_ANALYTIC_SEGS;
+    let outer = std::sync::Arc::new(Surface::Cylinder { origin: Vec3::ZERO, axis: Vec3::Z, radius: r_out });
+    let inner = std::sync::Arc::new(Surface::Cylinder { origin: Vec3::ZERO, axis: Vec3::Z, radius: r_in });
     for i in 0..segs {
         let j = (i + 1) % segs;
         // Outer wall (outward normal)
         m.add_face(smallvec![ob[i], ob[j], ot[j], ot[i]], op_id, Some("side"));
+        if exact {
+            m.faces.last_mut().unwrap().surf = Some(outer.clone());
+        }
         // Inner bore (inward normal toward Z axis)
         m.add_face(smallvec![ib[j], ib[i], it[i], it[j]], op_id, Some("bore"));
+        if exact {
+            m.faces.last_mut().unwrap().surf = Some(inner.clone());
+        }
         // Top annulus (+Z normal)
         m.add_face(smallvec![ot[i], ot[j], it[j], it[i]], op_id, Some("top"));
         // Bottom annulus (-Z normal)
@@ -548,23 +603,127 @@ fn resample_closed_2d(pts_raw: &[(f64, f64)], n: usize) -> Result<Vec<(f64, f64)
 
 /// Watertight loft interpolating arbitrary 2D cross-section polygons across elevations `(z, poly_2d)`.
 pub fn make_loft(sections: &[(f64, Vec<(f64, f64)>)], segs: usize, op_id: u32) -> Result<PolyMesh, String> {
+    make_loft_ex(sections, segs, false, op_id)
+}
+
+/// Loft whose side wall is an exact B-spline surface: degree 1 around each section (polygon
+/// corners stay sharp) and, along Z, degree 1 (ruled, default) or a cubic interpolating
+/// B-spline through all sections (`smooth = true`), in which case intermediate rings are sampled
+/// from the surface so the mesh and the exported NURBS agree.
+pub fn make_loft_ex(sections: &[(f64, Vec<(f64, f64)>)], segs: usize, smooth: bool, op_id: u32) -> Result<PolyMesh, String> {
     if sections.len() < 2 {
         return Err("loft requires at least 2 (z, profile) sections".into());
     }
     let segs = segs.clamp(8, 128);
     let mut ordered = sections.to_vec();
     ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-    let mut m = PolyMesh::new();
-    let mut rings = Vec::with_capacity(ordered.len());
+    for w in ordered.windows(2) {
+        if (w[1].0 - w[0].0).abs() < 1e-9 {
+            return Err("loft sections must have distinct z".into());
+        }
+    }
+    let ns = ordered.len();
+    // section grid: grid[k][i] = point i of section k
+    let mut grid: Vec<Vec<Vec3>> = Vec::with_capacity(ns);
     for (z, prof) in &ordered {
         let resampled = resample_closed_2d(prof, segs)?;
-        let mut ring = Vec::with_capacity(segs);
-        for (x, y) in resampled {
-            ring.push(m.add_vert(Vec3::new(x, y, *z)));
-        }
-        rings.push(ring);
+        grid.push(resampled.into_iter().map(|(x, y)| Vec3::new(x, y, *z)).collect());
     }
+
+    // --- exact B-spline surface. u runs around the section: degree 1 (polygon corners kept
+    // sharp) or, when smooth, a periodic uniform cubic interpolating every section point.
+    // v runs along the sections: degree 1 (ruled) or a clamped cubic through all sections.
+    let deg_u = if smooth { 3 } else { 1 };
+    let nu = segs + deg_u; // closed: degree-1 repeats column 0, periodic cubic wraps 3 columns
+    let knots_u: Vec<f64> = if deg_u == 1 {
+        let mut k = vec![0.0; nu + 2];
+        for (i, kv) in k.iter_mut().enumerate().skip(1).take(nu) {
+            *kv = (i - 1) as f64 / segs as f64;
+        }
+        k[nu + 1] = 1.0;
+        k
+    } else {
+        // uniform unclamped knots: domain [knots[3], knots[nu]] = [0, 1]
+        (0..nu + 4).map(|i| (i as f64 - 3.0) / segs as f64).collect()
+    };
+    let deg_v = if smooth { 3.min(ns - 1) } else { 1 };
+    let z0 = ordered[0].0;
+    let zl = ordered[ns - 1].0;
+    let vparams: Vec<f64> = ordered.iter().map(|(z, _)| (z - z0) / (zl - z0)).collect();
+    let mut knots_v = vec![0.0; ns + deg_v + 1];
+    for k in knots_v.iter_mut().skip(ns) {
+        *k = 1.0;
+    }
+    if deg_v == 1 {
+        knots_v[2..ns].copy_from_slice(&vparams[1..ns - 1]);
+    } else {
+        for j in 1..ns - deg_v {
+            knots_v[j + deg_v] = vparams[j..j + deg_v].iter().sum::<f64>() / deg_v as f64;
+        }
+    }
+    // step 1: per section, control points around u
+    let mut around: Vec<Vec<Vec3>> = Vec::with_capacity(ns);
+    for row in &grid {
+        if deg_u == 1 {
+            let mut r = row.clone();
+            r.push(row[0]);
+            around.push(r);
+        } else {
+            // periodic uniform cubic interpolation: P_i = (c_{i-1} + 4 c_i + c_{i+1}) / 6
+            let n = segs;
+            let mut a = vec![0.0; n * n];
+            for i in 0..n {
+                a[i * n + (i + n - 1) % n] += 1.0 / 6.0;
+                a[i * n + i] += 4.0 / 6.0;
+                a[i * n + (i + 1) % n] += 1.0 / 6.0;
+            }
+            let c = crate::surface::solve_dense(a, row.clone(), n).ok_or("loft: singular periodic interpolation")?;
+            // unwrap: column j of the open representation is c[(j - 1) mod n]
+            around.push((0..nu).map(|j| c[(j + n - 1) % n]).collect());
+        }
+    }
+    // step 2: interpolate each u-column along v
+    let mut ctrl = vec![Vec3::ZERO; nu * ns];
+    for i in 0..nu {
+        let col: Vec<Vec3> = (0..ns).map(|k| around[k][i]).collect();
+        let cps = if deg_v == 1 {
+            col
+        } else {
+            let mut a = vec![0.0; ns * ns];
+            for (r, &t) in vparams.iter().enumerate() {
+                let span = crate::surface::find_span(&knots_v, deg_v, ns, t);
+                let b = crate::surface::basis_funs(&knots_v, deg_v, span, t);
+                for (q, &v) in b.iter().enumerate() {
+                    a[r * ns + span - deg_v + q] = v;
+                }
+            }
+            crate::surface::solve_dense(a, col, ns).ok_or("loft: singular section interpolation")?
+        };
+        for (k, c) in cps.into_iter().enumerate() {
+            ctrl[i * ns + k] = c;
+        }
+    }
+    let bs = crate::surface::BSplineSurf { deg_u, deg_v, nu, nv: ns, ctrl, knots_u, knots_v, closed_u: true };
+
+    // --- mesh rings: the sections themselves, plus surface samples between them when smooth
+    let sub = if deg_v > 1 { 6 } else { 1 };
+    let mut ring_pts: Vec<Vec<Vec3>> = Vec::new();
+    for k in 0..ns {
+        if k > 0 && sub > 1 {
+            for s_ in 1..sub {
+                let v = vparams[k - 1] + (vparams[k] - vparams[k - 1]) * s_ as f64 / sub as f64;
+                ring_pts.push((0..segs).map(|i| bs.eval(i as f64 / segs as f64, v)).collect());
+            }
+        }
+        ring_pts.push(if smooth {
+            (0..segs).map(|i| bs.eval(i as f64 / segs as f64, vparams[k])).collect()
+        } else {
+            grid[k].clone()
+        });
+    }
+
+    let mut m = PolyMesh::new();
+    let rings: Vec<Vec<usize>> = ring_pts.iter().map(|r| r.iter().map(|&p| m.add_vert(p)).collect()).collect();
     for s in 0..(rings.len() - 1) {
         for i in 0..segs {
             let j = (i + 1) % segs;
@@ -575,6 +734,7 @@ pub fn make_loft(sections: &[(f64, Vec<(f64, f64)>)], segs: usize, op_id: u32) -
             );
         }
     }
+    m.set_surface_from(0, Surface::BSpline(bs));
     let bot_rev: smallvec::SmallVec<[usize; 4]> = rings[0].iter().rev().copied().collect();
     m.add_face(bot_rev, op_id, Some("bottom"));
     let top_f: smallvec::SmallVec<[usize; 4]> = rings.last().unwrap().iter().copied().collect();
